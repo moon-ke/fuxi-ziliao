@@ -406,7 +406,7 @@ html[data-theme="dark"] .toast{background:var(--ink); color:#0e1014}
 
     <div class="search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
-      <input id="q" type="search" autocomplete="off" placeholder="搜索科目、院校、文件名… 例如「郑州大学」「线性代数」「壁纸」">
+      <input id="q" type="search" autocomplete="off" placeholder="搜索科目、院校、文件名… 例如「郑州大学」「高等数学」「考研真题」">
       <div class="search-key">
         <button class="clear-q" id="clearQ" type="button">清除</button>
         <kbd>/</kbd>
@@ -1304,15 +1304,27 @@ function dayKey() {
 }
 async function cnt(action, key) {
   try {
-    const r = await fetch(CNT_HOST + "/" + action + "/" + CNT_NS + "/" + key, { cache: "no-store" });
+    const ac = new AbortController();
+    const tm = setTimeout(() => ac.abort(), 8000);
+    const r = await fetch(CNT_HOST + "/" + action + "/" + CNT_NS + "/" + key, { cache: "no-store", signal: ac.signal });
+    clearTimeout(tm);
     if (!r.ok) return null;
     const j = await r.json();
     return typeof j.value === "number" ? j.value : null;
   } catch (e) { return null; }
 }
+const pvFmt = (n) => (n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, "") + " 万" : Number(n).toLocaleString("en-US"));
+const pvNum = (k) => { const v = parseInt(lsGet(k) || "", 10); return Number.isFinite(v) ? v : null; };
+function pvPaint(t, d) {
+  const a = $("#pvTotal"), b = $("#pvToday");
+  if (a && t != null) a.textContent = pvFmt(t);
+  if (b && d != null) b.textContent = pvFmt(d);
+}
 async function initViews() {
   const tk = "total";
   const dk = dayKey();
+  // 先用上次缓存立即显示，避免计数服务响应慢时长时间显示“—”
+  pvPaint(pvNum("pv_cache_total"), pvNum("pv_cache_" + dk));
   const seenTotal = lsGet("pv_seen_total") === "1";
   const seenDay = lsGet("pv_seen_" + dk) === "1";
   let total = null, today = null;
@@ -1339,10 +1351,9 @@ async function initViews() {
     if (!seenDay) { ld += 1; lsSet("pv_local_" + dk, String(ld)); lsSet("pv_seen_" + dk, "1"); }
     today = ld;
   }
-  const f = (n) => (n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, "") + " 万" : Number(n).toLocaleString("en-US"));
-  const a = $("#pvTotal"), b = $("#pvToday");
-  if (a) a.textContent = f(total);
-  if (b) b.textContent = f(today);
+  pvPaint(total, today);
+  lsSet("pv_cache_total", String(total));
+  lsSet("pv_cache_" + dk, String(today));
 }
 initViews();
 </script>
