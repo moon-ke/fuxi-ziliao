@@ -1382,7 +1382,8 @@ function heatLoad() {
 function heatSave() {
   try {
     const m = {};
-    for (const k in HEAT.map) if (HEAT.map[k] > 0) m[k] = HEAT.map[k];
+    let n = 0;
+    for (const k in HEAT.map) { m[k] = HEAT.map[k]; if (++n >= 800) break; }
     lsSet("heat_cache", JSON.stringify({ t: Date.now(), m }));
   } catch (e) {}
 }
@@ -1401,7 +1402,8 @@ async function heatFetch(list, cap) {
   const keys = [], seen = Object.create(null);
   for (let n = 0; n < list.length && keys.length < cap; n++) {
     const k = heatKey(list[n]);
-    if (!seen[k]) { seen[k] = 1; keys.push(k); }
+    if (seen[k] || (k in HEAT.map)) continue;   // 6 小时内已拉过的不重复请求
+    seen[k] = 1; keys.push(k);
   }
   if (!keys.length) return;
   let idx = 0;
@@ -1414,14 +1416,16 @@ async function heatFetch(list, cap) {
         const r = await fetch(CNT_HOST + "/get/" + CNT_NS + "/" + k, { cache: "no-store", signal: ac.signal });
         if (r.ok) {
           const j = await r.json();
-          if (typeof j.value === "number" && j.value > (HEAT.map[k] || 0)) HEAT.map[k] = j.value;
+          if (typeof j.value === "number") HEAT.map[k] = j.value;
+        } else {
+          HEAT.map[k] = HEAT.map[k] || 0;
         }
-      } catch (e) {}
+      } catch (e) { HEAT.map[k] = HEAT.map[k] || 0; }
       clearTimeout(tm);
     }
   }
   const pool = [];
-  for (let n = 0; n < 24; n++) pool.push(worker());
+  for (let n = 0; n < 32; n++) pool.push(worker());
   await Promise.all(pool);
 }
 function ensureHeat(list) {
@@ -1431,7 +1435,7 @@ function ensureHeat(list) {
   heatBusy = true;
   const note = $("#resNote");
   if (note) note.textContent = "热度加载中…";
-  heatFetch(list, 96).then(function () {
+  heatFetch(list, 72).then(function () {
     heatBusy = false;
     heatSave();
     update();
