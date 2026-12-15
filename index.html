@@ -493,6 +493,7 @@ html[data-theme="dark"] .toast{background:var(--ink); color:#0e1014}
             <option value="name">按名称</option>
             <option value="cat">按资料板块</option>
             <option value="type">按资料类型</option>
+            <option value="heat">按热度</option>
           </select>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
         </div>
@@ -696,6 +697,11 @@ function compute() {
     out.sort((a, b) => (ITEMS[a][5] - ITEMS[b][5]) || ITEMS[a][0].localeCompare(ITEMS[b][0], "zh-CN"));
   } else if (S.sort === "type") {
     out.sort((a, b) => (ITEMS[a][6] - ITEMS[b][6]) || ITEMS[a][0].localeCompare(ITEMS[b][0], "zh-CN"));
+  } else if (S.sort === "heat") {
+    // 点击热度：点过的排前面，其余保持原始顺序
+    const rank = (i) => HEAT.map[heatKey(i)] || 0;
+    out.sort((a, b) => (rank(b) - rank(a)) || (a - b));
+    ensureHeat(out);
   } else if (groups.length) {
     // 搜索时按相关性：标题以关键词开头 > 标题包含 > 其它，其次标题更短的靠前
     const first = groups[0][0];
@@ -1287,6 +1293,7 @@ document.addEventListener("keydown", (e) => {
 
 const _openModal = openModal;
 openModal = function (i) {
+  heatHit(i);
   _openModal(i);
   resetGate();
   setTimeout(() => { const c = $("#mCode"); if (c && document.getElementById("overlay").classList.contains("on")) c.focus(); }, 60);
@@ -1355,6 +1362,83 @@ async function initViews() {
   lsSet("pv_cache_total", String(total));
   lsSet("pv_cache_" + dk, String(today));
 }
+/* ===== 热度：按点击次数排序 ===== */
+const HEAT = { map: Object.create(null), ok: false };
+let heatSig = "", heatBusy = false;
+function heatKey(i) {
+  const t = ITEMS[i][0];
+  let h = 5381;
+  for (let k = 0; k < t.length; k++) h = ((h << 5) + h + t.charCodeAt(k)) | 0;
+  return "h" + (h >>> 0).toString(36);
+}
+function heatLoad() {
+  try {
+    const raw = lsGet("heat_cache");
+    if (!raw) return;
+    const o = JSON.parse(raw);
+    if (o && o.t && Date.now() - o.t < 6 * 3600e3 && o.m) Object.assign(HEAT.map, o.m);
+  } catch (e) {}
+}
+function heatSave() {
+  try {
+    const m = {};
+    for (const k in HEAT.map) if (HEAT.map[k] > 0) m[k] = HEAT.map[k];
+    lsSet("heat_cache", JSON.stringify({ t: Date.now(), m }));
+  } catch (e) {}
+}
+function heatHit(i) {
+  const k = heatKey(i);
+  const tag = "hk_" + k + "_" + dayKey();
+  if (lsGet(tag) === "1") return;
+  lsSet(tag, "1");
+  HEAT.map[k] = (HEAT.map[k] || 0) + 1;
+  try {
+    const r = fetch(CNT_HOST + "/hit/" + CNT_NS + "/" + k, { cache: "no-store", keepalive: true });
+    if (r && r.catch) r.catch(function () {});
+  } catch (e) {}
+}
+async function heatFetch(list, cap) {
+  const keys = [], seen = Object.create(null);
+  for (let n = 0; n < list.length && keys.length < cap; n++) {
+    const k = heatKey(list[n]);
+    if (!seen[k]) { seen[k] = 1; keys.push(k); }
+  }
+  if (!keys.length) return;
+  let idx = 0;
+  async function worker() {
+    while (idx < keys.length) {
+      const k = keys[idx++];
+      const ac = new AbortController();
+      const tm = setTimeout(() => ac.abort(), 4500);
+      try {
+        const r = await fetch(CNT_HOST + "/get/" + CNT_NS + "/" + k, { cache: "no-store", signal: ac.signal });
+        if (r.ok) {
+          const j = await r.json();
+          if (typeof j.value === "number" && j.value > (HEAT.map[k] || 0)) HEAT.map[k] = j.value;
+        }
+      } catch (e) {}
+      clearTimeout(tm);
+    }
+  }
+  const pool = [];
+  for (let n = 0; n < 16; n++) pool.push(worker());
+  await Promise.all(pool);
+}
+function ensureHeat(list) {
+  const sig = [S.q, S.cat, S.type, S.prov, S.ext, S.school, S.course].join("|");
+  if (heatBusy || heatSig === sig) return;
+  heatSig = sig;
+  heatBusy = true;
+  const note = $("#resNote");
+  if (note) note.textContent = "热度加载中…";
+  heatFetch(list, 96).then(function () {
+    heatBusy = false;
+    heatSave();
+    update();
+  }).catch(function () { heatBusy = false; });
+}
+heatLoad();
+
 initViews();
 </script>
 </body>
