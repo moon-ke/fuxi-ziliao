@@ -1076,7 +1076,7 @@ function update() {
   const rc = $("#resCount");
   rc.textContent = fmt(filtered.length);
   const note = $("#resNote");
-  note.textContent = S.q.trim() ? "包含「" + S.q.trim() + "」" : "";
+  note.textContent = (S.sort === "heat" && heatBusy) ? "热度加载中…" : (S.q.trim() ? "包含「" + S.q.trim() + "」" : "");
   renderChips();
   syncFacetUI();
   document.querySelector("#hero").style.display = (S.q || S.cat >= 0 || S.type >= 0 || S.prov >= 0 || S.ext >= 0 || S.school >= 0 || S.course >= 0) ? "none" : "block";
@@ -1421,7 +1421,7 @@ async function heatFetch(list, cap) {
     }
   }
   const pool = [];
-  for (let n = 0; n < 16; n++) pool.push(worker());
+  for (let n = 0; n < 24; n++) pool.push(worker());
   await Promise.all(pool);
 }
 function ensureHeat(list) {
